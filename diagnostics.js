@@ -79,3 +79,11 @@ export function isGenerationRequest(input,init,base){
   return url.origin===new URL(base).origin&&url.pathname==='/api/backends/chat-completions/generate'&&String(init?.method??input?.method??'GET').toUpperCase()==='POST';
  }catch{return false}
 }
+
+// Automatically prepare only a visible chat generation; never require a pre-generation click.
+export function prepareAutomaticCapture(capture,enabled,type,dryRun){
+ if(!enabled||dryRun||!['normal','swipe','continue','regenerate'].includes(type))return false;
+ capture.arm();
+ capture.begin(type,false);
+ return true;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {summarize,createCapture,capturePayload,isGenerationRequest} from './diagnostics.js';
+import {summarize,createCapture,capturePayload,isGenerationRequest,prepareAutomaticCapture} from './diagnostics.js';
 test('exports only allowlisted aggregate metadata, does not mutate input',()=>{
  const body={model:'fixture',temperature:0.7,stream:true,max_tokens:100,api_key:'secret',reverse_proxy:'https://secret.invalid',messages:[{role:'system',content:'private instructions'},{role:'user',content:[{type:'text',text:'hello'},{type:'image_url',image_url:{url:'data:private'}}]}]};
  const original=structuredClone(body),result=summarize(body);
@@ -62,4 +62,22 @@ test('actual payload stays unavailable until generation ends',()=>{
  assert.equal(c.request(JSON.stringify(body)),true);
  c.message('normal');assert.equal(c.finish(),null);
  c.end();assert.deepEqual(c.finish().payload,body);
+});
+
+test('automatic capture needs no click, and restarts for each visible generation',()=>{
+ const c=createCapture(capturePayload);
+ const first=JSON.stringify({messages:[{role:'user',content:'one'}]});
+ const second=JSON.stringify({messages:[{role:'user',content:'two'}]});
+ assert.equal(prepareAutomaticCapture(c,true,'quiet',false),false);
+ assert.equal(prepareAutomaticCapture(c,true,'normal',true),false);
+ assert.equal(prepareAutomaticCapture(c,false,'normal',false),false);
+ assert.equal(c.request(first),false);
+ assert.equal(prepareAutomaticCapture(c,true,'normal',false),true);
+ assert.equal(c.request(first),true);
+ c.message('normal');assert.equal(c.finish(),null);c.end();
+ assert.equal(c.finish().payload.messages[0].content,'one');
+ assert.equal(prepareAutomaticCapture(c,true,'swipe',false),true);
+ assert.equal(c.request(second),true);
+ c.end();c.message('swipe');
+ assert.equal(c.finish().payload.messages[0].content,'two');
 });
