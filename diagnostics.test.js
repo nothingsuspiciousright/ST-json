@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {summarize,createCapture,capturePayload,isGenerationRequest,prepareAutomaticCapture} from './diagnostics.js';
+import {summarize,createCapture,capturePayload,isGenerationRequest,prepareAutomaticCapture,exportSnapshot} from './diagnostics.js';
 test('exports only allowlisted aggregate metadata, does not mutate input',()=>{
  const body={model:'fixture',temperature:0.7,stream:true,max_tokens:100,api_key:'secret',reverse_proxy:'https://secret.invalid',messages:[{role:'system',content:'private instructions'},{role:'user',content:[{type:'text',text:'hello'},{type:'image_url',image_url:{url:'data:private'}}]}]};
  const original=structuredClone(body),result=summarize(body);
@@ -80,4 +80,17 @@ test('automatic capture needs no click, and restarts for each visible generation
  assert.equal(c.request(second),true);
  c.end();c.message('swipe');
  assert.equal(c.finish().payload.messages[0].content,'two');
+});
+
+test('comparison export is a bare messages array, not the ST browser wrapper',()=>{
+ const messages=[{role:'system',content:'Neutral test'},{role:'user',content:'Hello'},{role:'assistant',content:[{type:'text',text:'Hi'}]}];
+ const snapshot=capturePayload(JSON.stringify({model:'fixture',messages,temperature:0.7,stream:true}));
+ const file=exportSnapshot(snapshot);
+ assert.equal(file.filename,'SillyTavern-messages.json');
+ assert.deepEqual(JSON.parse(file.body),messages);
+ assert.ok(file.body.startsWith('['));
+ assert.equal(exportSnapshot(snapshot,'payload').filename,'SillyTavern-payload.json');
+ assert.deepEqual(JSON.parse(exportSnapshot(snapshot,'payload').body),snapshot.payload);
+ assert.equal(exportSnapshot(null),null);
+ assert.equal(exportSnapshot(snapshot,'invalid'),null);
 });

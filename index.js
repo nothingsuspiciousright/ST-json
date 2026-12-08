@@ -1,4 +1,4 @@
-import {capturePayload,isGenerationRequest,createCapture,prepareAutomaticCapture} from './diagnostics.js';
+import {capturePayload,isGenerationRequest,createCapture,prepareAutomaticCapture,exportSnapshot} from './diagnostics.js';
 (function(){
  const id='st-json-diagnostics';
  function init(){
@@ -11,7 +11,7 @@ import {capturePayload,isGenerationRequest,createCapture,prepareAutomaticCapture
   let last=null,finishTimer=null,expiryTimer=null,enabled=true;
   const root=document.createElement('details');root.id=id;root.className='st-json-diagnostics';
   const heading=document.createElement('summary');heading.textContent='ST JSON · Request Payload';
-  const note=document.createElement('p');note.textContent='Автоматический локальный снимок последнего завершённого запроса. Включает текст промпта и историю; проверь файл перед передачей. Данные авторизации, служебные адреса и настройки фильтров исключаются. Скачать можно после завершения ответа.';
+  const note=document.createElement('p');note.textContent='Автоматический локальный снимок последнего завершённого запроса. Включает текст промпта и историю; проверь файл перед передачей. Данные авторизации, служебные адреса и настройки фильтров исключаются. Скачать можно после завершения ответа: messages — для сравнения, HTTP body — для диагностики браузера.';
   const status=document.createElement('p');status.setAttribute('role','status');
   const row=document.createElement('div');row.className='st-json-actions';
   function btn(label,fn){const b=document.createElement('button');b.type='button';b.className='menu_button';b.textContent=label;b.onclick=fn;row.append(b);return b}
@@ -22,11 +22,21 @@ import {capturePayload,isGenerationRequest,createCapture,prepareAutomaticCapture
   toggle.addEventListener('change',()=>{enabled=toggle.checked;cancel()});
   toggleLabel.append(toggle,document.createTextNode(' Автоматический захват'));
   
-  const save=btn('Скачать JSON',()=>{if(!last)return;const a=document.createElement('a');const u=URL.createObjectURL(new Blob([JSON.stringify(last.payload,null,2)+'\n'],{type:'application/json'}));a.href=u;a.download='SillyTavern-payload.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)});
+  function download(format){
+   if(capture.state!=='idle')return;
+   const file=exportSnapshot(last,format);
+   if(!file)return;
+   const a=document.createElement('a');
+   const u=URL.createObjectURL(new Blob([file.body],{type:'application/json'}));
+   a.href=u;a.download=file.filename;document.body.append(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(u),1000);
+  }
+  const save=btn('Скачать JSON · messages',()=>download('messages'));
+  const savePayload=btn('HTTP body',()=>download('payload'));
   btn('Очистить',()=>cancel());
   function render(){
    const state=capture.state;
-   save.disabled=!last||state!=='idle';
+   save.disabled=savePayload.disabled=!last||state!=='idle';
    status.textContent=state==='waiting'?'Запрос зафиксирован. Ожидаю завершения ответа…':state==='armed'?'Ожидаю отправки запроса…':last?'Payload готов · '+last.shape.messages+' сообщений'+(last.omitted.length?' · исключено полей: '+last.omitted.length:'')+'.':enabled?'Автозахват включён. Просто отправь сообщение.':'Автозахват выключен.';
   }
   function scheduleFinish(){

@@ -87,3 +87,11 @@ export function prepareAutomaticCapture(capture,enabled,type,dryRun){
  capture.begin(type,false);
  return true;
 }
+
+// Export the bare messages array for cross-client compatibility, or the browser body separately.
+export function exportSnapshot(snapshot,format='messages'){
+ if(!snapshot?.payload||!Array.isArray(snapshot.payload.messages))return null;
+ if(format==='messages')return {filename:'SillyTavern-messages.json',body:JSON.stringify(snapshot.payload.messages,null,2)+'\n'};
+ if(format==='payload')return {filename:'SillyTavern-payload.json',body:JSON.stringify(snapshot.payload,null,2)+'\n'};
+ return null;
+}
