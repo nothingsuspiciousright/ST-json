@@ -22,3 +22,35 @@ export function summarize(data){
  const model=typeof data.model==='string'&&/^[a-zA-Z0-9._:/-]{1,200}$/.test(data.model)?data.model:null;
  return {schema:1,application:'SillyTavern',captureStage:'browser-chat-completion-settings-ready',model,parameters,shape:{messages:data.messages.length,roles,characters,empty,media},limitations:['Text, credentials, URLs and headers omitted.','Server-side transformations and final provider payload are not captured.']};
 }
+
+// One-shot lifecycle: retain only the request metadata until a chat reply is recorded.
+export function createCapture(summarize, now = () => Date.now()) {
+ let armed=false, eligible=false, pending=null, received=false, ended=false, startedAt=0;
+ function reset(){armed=false;eligible=false;pending=null;received=false;ended=false;startedAt=0;}
+ return {
+  arm(){reset();armed=true;},
+  cancel:reset,
+  get state(){return pending?'waiting':armed?'armed':'idle';},
+  get ended(){return ended;},
+  begin(type,dryRun){
+   if(!armed)return;
+   if(pending){if(ended)reset();return;}
+   eligible=!dryRun&&['normal','swipe','continue','regenerate'].includes(type);
+  },
+  request(data){
+   if(!armed||!eligible||pending)return false;
+   const snapshot=summarize(data);
+   if(!snapshot)return false;
+   pending=snapshot;startedAt=now();return true;
+  },
+  message(type){
+   if(pending&&type!=='first_message')received=true;
+  },
+  end(){if(pending)ended=true;},
+  finish(){
+   if(!pending||!ended||!received)return null;
+   const result={...pending,schema:2,completion:{stage:'generation-ended-and-message-received',elapsedMs:Math.max(0,Math.round(now()-startedAt))}};
+   reset();return result;
+  }
+ };
+}
