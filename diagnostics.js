@@ -54,3 +54,28 @@ export function createCapture(summarize, now = () => Date.now()) {
   }
  };
 }
+
+// Snapshot the serialized browser request, with sensitive fields omitted.
+export function capturePayload(body){
+ if(typeof body!=='string')return null;
+ let parsed;
+ try{parsed=JSON.parse(body)}catch{return null}
+ if(!parsed||typeof parsed!=='object'||!Array.isArray(parsed.messages))return null;
+ const omitted=[];
+ const secretKey=/^(?:apikey|key|token|accesstoken|refreshtoken|authtoken|authorization|proxyauthorization|proxykey|reverseproxykey|password|secret|clientsecret|cookie|setcookie|headers|customheaders|requestheaders|credentials|reverseproxy|proxyurl|customurl|apiurl|baseurl|endpointurl|serverurl|safetysettings|safetyfilters)$/i;
+ function clean(value,path){
+  if(Array.isArray(value))return value.map((v,i)=>clean(v,path.concat(i)));
+  if(!value||typeof value!=='object')return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key,v])=>{
+   if(secretKey.test(key.replace(/[^a-z0-9]/gi,''))){omitted.push(path.concat(key).join('.'));return []}
+   return [[key,clean(v,path.concat(key))]];
+  }));
+ }
+ return {payload:clean(parsed,[]),omitted,shape:{messages:parsed.messages.length}};
+}
+export function isGenerationRequest(input,init,base){
+ try{
+  const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,base);
+  return url.origin===new URL(base).origin&&url.pathname==='/api/backends/chat-completions/generate'&&String(init?.method??input?.method??'GET').toUpperCase()==='POST';
+ }catch{return false}
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {summarize,createCapture} from './diagnostics.js';
+import {summarize,createCapture,capturePayload,isGenerationRequest} from './diagnostics.js';
 test('exports only allowlisted aggregate metadata, does not mutate input',()=>{
  const body={model:'fixture',temperature:0.7,stream:true,max_tokens:100,api_key:'secret',reverse_proxy:'https://secret.invalid',messages:[{role:'system',content:'private instructions'},{role:'user',content:[{type:'text',text:'hello'},{type:'image_url',image_url:{url:'data:private'}}]}]};
  const original=structuredClone(body),result=summarize(body);
@@ -36,4 +36,30 @@ test('ignores quiet and dry runs, greetings and cancelled generation',()=>{
  c.message('first_message');c.end();assert.equal(c.finish(),null);
  c.cancel();c.message('swipe');assert.equal(c.finish(),null);
  assert.equal(c.state,'idle');
+});
+
+test('payload preserves messages, ordering, fields and values except excluded keys',()=>{
+ const body={model:'fixture',messages:[{role:'system',content:'instruction'},{role:'user',content:'hello'},{role:'assistant',content:'hi'}],temperature:0.7,stream:true,custom:{nested:[{value:3,api_key:'secret'}]},reverse_proxy:'https://secret.invalid',safetySettings:[{}]};
+ const original=structuredClone(body);
+ const result=capturePayload(JSON.stringify(body));
+ assert.deepEqual(result.payload,{model:'fixture',messages:body.messages,temperature:0.7,stream:true,custom:{nested:[{value:3}]}});
+ assert.deepEqual(result.omitted,['custom.nested.0.api_key','reverse_proxy','safetySettings']);
+ assert.deepEqual(body,original);
+ assert.equal(capturePayload('broken'),null);
+ assert.equal(capturePayload('{}'),null);
+});
+test('capture matches only same-origin chat-completion POST',()=>{
+ const base='https://st.example/chat';
+ assert.equal(isGenerationRequest('/api/backends/chat-completions/generate',{method:'POST'},base),true);
+ assert.equal(isGenerationRequest('https://other.example/api/backends/chat-completions/generate',{method:'POST'},base),false);
+ assert.equal(isGenerationRequest('/api/backends/chat-completions/generate',{method:'GET'},base),false);
+ assert.equal(isGenerationRequest('/api/other',{method:'POST'},base),false);
+});
+test('actual payload stays unavailable until generation ends',()=>{
+ const c=createCapture(capturePayload);
+ c.arm();c.begin('normal',false);
+ const body={messages:[{role:'user',content:'hello'}],stream:true};
+ assert.equal(c.request(JSON.stringify(body)),true);
+ c.message('normal');assert.equal(c.finish(),null);
+ c.end();assert.deepEqual(c.finish().payload,body);
 });
